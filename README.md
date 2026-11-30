@@ -4,7 +4,7 @@ Die Anzeige-App wird eigenständig in diesem Ordner entwickelt. Sie ist eine sta
 
 ## Einstieg und Ablauf
 
-`START_ANZEIGE.bat` startet die App dauerhaft unter `http://127.0.0.1:8000/`. Im Radiologie-Testpaket startet `START_TEST_VIEWER.bat` den beigefügten Stand unter `http://127.0.0.1:8041/`. Python 3 ist zum lokalen HTTP-Start nötig. GitHub Pages benötigt keinen Python-Server. Nicht direkt über `file://` öffnen.
+`START_ANZEIGE.bat` startet die App dauerhaft unter `http://127.0.0.1:8000/`. Ein vom Analyzer erzeugtes Testpaket enthält einen eigenen Starter. Python 3 ist zum lokalen HTTP-Start nötig. GitHub Pages benötigt keinen Python-Server. Nicht direkt über `file://` öffnen.
 
 1. **Setup:** Links Fach wählen und laden, rechts Einführung einschließlich KI-Hinweisen.
 2. **Übersicht:** Gespeicherte Abfragen mit Fortschritt, Fortsetzen, Ergebnisansicht, Wiederholung falscher Antworten, Neustart und Löschen. Die Liste ist scrollbar. Normale oder High-Impact-Abfragen über die festen Buttons im Kopfbereich anlegen. Links steht der Lernstand des Fachs und je Klausur; auf Mobilgeräten ist dieser zunächst eingeklappt.
@@ -20,7 +20,7 @@ Bei „Aus Abfragefilter“ werden die normalen Filter eingeblendet, einschließ
 
 Die Zielquote gilt mindestens in **jeder** berücksichtigten Klausur und bezieht sich auf dokumentierte Fragen. Erwartete Fragenzahl und die Vollständigkeit der ursprünglichen Klausur beeinflussen die Auswahl bei gleicher Setgröße, niemals die Mindestquote. Auch bei Themenfiltern bleibt für diese Gewichtung die ursprüngliche Klausurvollständigkeit erhalten.
 
-Identische und bestätigte Near-Repeat-Verbindungen bilden transitive Familien; verwandte Fragen bleiben getrennt. Identische doppelte Einträge derselben Klausur zählen einmal. Seminar-, Vorlesungs- und Übungssammlungen werden ausgeschlossen. Undatierte Klausuren sind bei „Alle“ enthalten, aber für „5 neueste“ nicht verwendbar. Weniger als fünf datierte Klausuren werden ausgewiesen. Pro Familie wird eine Referenz aus der neuesten passenden Klausur gewählt.
+Identische und bestätigte Near-Repeat-Verbindungen bilden transitive Familien; verwandte Fragen bleiben getrennt. Identische doppelte Einträge derselben Klausur zählen einmal. Seminar-, Vorlesungs- und Übungssammlungen werden ausgeschlossen. Undatierte Klausuren sind bei „Alle“ enthalten, aber für „5 neueste“ nicht verwendbar. Weniger als fünf datierte Klausuren werden ausgewiesen. Pro Familie wählt die App unter den zugelassenen Varianten zuerst eine mit verfügbarem Fragenbild (im geladenen Bildarchiv oder eingebettet). Danach bevorzugt sie mehr unterschiedliche, inhaltlich ausgefüllte Antwortoptionen. Leere Felder, Platzhalter wie `NaN` oder `…` und doppelte Antworttexte erhöhen die Anzahl nicht. Bei Gleichstand haben manuell freigegebene Varianten Vorrang, danach entscheidet das neuere Klausurdatum. Auch identische Einträge derselben Klausur kommen als Referenz infrage.
 
 Die Quote setzt voraus, dass das Lernen einer Referenz alle Varianten ihrer Familie abdeckt. Fehlerhafte Gruppierungen können die Abdeckung überschätzen. Die Rechnung garantiert daher keine reale Prüfungsleistung. Vorhandene Paarurteile werden verwendet, keine neuen Modellurteile erzeugt.
 
@@ -40,7 +40,7 @@ Tests: `node --test Anzeige-App/tests/*.test.mjs` vom Projektordner. Der reale H
 
 ## Datenvertrag und Code
 
-Der Datenaustausch mit dem Analyzer bleibt bei Schema 2.0. Vorhandene Annotationen, Original-Lösungen, Bildarchive und Altfragenbeziehungen werden weiter eingelesen. Archivstruktur: [DATENARCHIV_3.9.8.md](DATENARCHIV_3.9.8.md). Die Versionsnummer 4.1 bezeichnet die Anwendung, keine neue Dataset-Schemaversion.
+Der Datenaustausch mit dem Analyzer bleibt bei Schema 2.0. Vorhandene Annotationen, Original-Lösungen, Bildarchive und Altfragenbeziehungen werden weiter eingelesen. Für Struktur und Felder gilt der [Dataset-Vertrag 2.0](../Examanalyzer_Windows_4.1/AI_exam_analyzer/docs/dataset-contract-v2.md). Die Versionsnummer 4.1 bezeichnet die Anwendung, keine neue Dataset-Schemaversion.
 
 - `index.html`, `assets/styles.css`: UI und responsive Darstellung.
 - `src/ui/overview.js`, `guides.js`, `learningProgress.js`: Einführung, ansichtsspezifische Bedienhilfe, gespeicherte Abfragen und Lernstand.
@@ -50,11 +50,14 @@ Der Datenaustausch mit dem Analyzer bleibt bei Schema 2.0. Vorhandene Annotation
 - `src/study/coverage.js`, `solver.worker.js`, `ui.js`: Familien, Abdeckungsmodell, Ein-Set-Optimierung und Live-Aktualisierung.
 - `start_viewer.py`: fester lokaler Start und Port-Eigentumsprüfung.
 
-Die bisherige App samt Dokumentation ist unter `Archiv/Versionen/Anzeige-App_4.0` gesichert. Rohdaten und abgeschlossene Analyzer-Läufe werden von dieser UI-Überarbeitung nicht verändert.
+## Neuen Datensatz registrieren
 
-## UI-Überarbeitung nach INSTRUCTIONS.txt
+1. Das Datenpaket aus der Analyzer-Übersicht entpacken.
+2. Den gesamten Datensatzordner einschließlich Fragen-JSON, vorhandener Bildarchive, Quellen und Exportinformationen nach `datasets/` kopieren.
+3. Das Objekt aus `manifest-entry.example.json` in die `datasets`-Liste von `datasets/manifest.json` aufnehmen. Einen eindeutigen Eintrag verwenden. Die Pfade beziehen sich auf die App-Wurzel.
+4. Die Anzeige über HTTP öffnen oder neu laden und das Fach auswählen.
 
-Feste Abfrageaktionen im Header, einheitliche Karten und Aktionsbuttons. Offene Prüfungsabfragen zeigen blaue Fortschrittsbalken ohne vorzeitige Bewertung; Übungsabfragen zeigen grün/rot. Im Trainingsarchiv bleiben Prüfungsbalken auch nach Abschluss blau. Der Lernstand je Frage verwendet die neueste abgegebene Antwort über gespeicherte Abfragen hinweg; offene Prüfungsantworten zählen dabei nur neutral. Setup, Übersicht, normale Konfiguration, High Impact, Suche, aktive Abfrage und Ergebnis haben jeweils passende Bedienhinweise.
+`src/data/sourceReferences.js` bindet sichtbare Kurzreferenzen an geprüfte Quellen der jeweiligen Frage. `src/data/sourceMedia.js` löst die mitgelieferten Medien auf. Bei Änderungen Quellenanzeige und Lösungssicht zusammen prüfen.
 ## Alternative Themenanzeige
 
 Für Datensätze mit Schema 2.0 kann neben der Fragen-JSON eine optionale Datei
@@ -65,3 +68,6 @@ des zweiten Hauptthemas überschreibt beispielsweise die Namen für `2:1`.
 Die Reihenfolge muss daher dem Originalkatalog entsprechen. Ohne Datei oder
 passenden Eintrag zeigt die App die ursprünglichen Themennamen.
 
+Bei manuell freigegebenen Fragen zeigt die Qualitätsampel Grün und den Hinweis **Manuell geprüft**. Angepasste Anzeigetexte und ein ausdrücklich freigegebener Lösungsschlüssel stammen aus dem finalen Datensatz.
+
+Die Fragendetails zeigen bei entsprechend protokollierten Datensätzen, ob die Erstbewertung eine Zweitprüfung ausgelöst hat und welchen Stand diese erreicht hat.

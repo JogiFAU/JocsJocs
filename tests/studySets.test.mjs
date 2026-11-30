@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import loadHighs from '../assets/vendor/highs/highs.mjs';
-import {prepareStudy,makeProblem,problemLP,describeSolution,filterStudyQuestions,examDate} from '../src/study/coverage.js';
+import {makeStudyInput,prepareStudy,makeProblem,problemLP,describeSolution,filterStudyQuestions,examDate} from '../src/study/coverage.js';
 
 const runtime=loadHighs();
 const params={targetPercent:60,lastExamCount:1,nominalQuestions:30};
@@ -52,6 +52,36 @@ test('same-exam exact duplicates count once and source is preserved',()=>{
   assert.equal(prepared.duplicateCount,1);
   assert.equal(prepared.exams.find(e=>e.id==='e0').total,4);
   assert.equal(JSON.stringify(data),snapshot);
+});
+
+test('references prefer available images, distinct substantive answers, review and recency within scope',()=>{
+  const relationships={relations:[]};
+  const full=['10','20','30','40','50'];
+  function variant(id,examYear,image,options,approved=false) {
+    return {id,examName:String(examYear),examYear,imageFiles:[image],answers:options.map(text=>({text})),
+      datasetAnnotation:{relationships},analysis:{occurrenceId:id,quality:{manualReview:{status:approved?'approved':'pending'}}}};
+  }
+  const questions=[
+    variant('a',2021,'scan',['10','20',' NaN ','20','…']),
+    variant('b',2021,'scan',full,true),
+    variant('c',2024,'data:image/png;base64,AAAA',full),
+    variant('d',2025,'missing',full,true),
+  ];
+  for (const q of questions.slice(1)) relationships.relations.push({left:'a',right:q.id,relation:'exact_duplicate'});
+  const data=makeStudyInput(questions,new Set(['scan']));
+  assert.equal(data.questions[0].answerCount,2);
+  const choose=(ids,mode='allExams')=>describeSolution(makeProblem(prepareStudy(data,ids),params,mode),
+    {Status:'Optimal',Columns:{x0:{Primal:1}}});
+  const result=choose(null);
+  assert.deepEqual(result.referenceIds,['b']);
+  assert.equal(result.coverage.find(exam=>exam.id==='2021').covered,1);
+  assert.deepEqual(choose(['a','c']).referenceIds,['c']);
+  assert.deepEqual(choose(['a','d']).referenceIds,['a']);
+  assert.deepEqual(choose(null,'recent').referenceIds,['d']);
+  questions[1].analysis.quality.manualReview.status='pending';
+  const tied=makeStudyInput(questions,new Set(['scan']));
+  const problem=makeProblem(prepareStudy(tied),params,'allExams');
+  assert.deepEqual(describeSolution(problem,{Status:'Time limit reached'}).referenceIds,['c']);
 });
 
 test('missing dates exclude only recent selection; expected count never weakens per-exam quota',()=>{

@@ -27,8 +27,10 @@ export function normalizeCurrentQuestion(q, dataset, jsonUrl) {
   const a = q.analysis;
   const registry = dataset.annotation.relationships;
   if (!registry || !Array.isArray(dataset.annotation.topicCatalog)) throw new Error("Themen- oder Beziehungskatalog fehlt.");
-  const topic = dataset.annotation.topicCatalog.find(t => t.topicKey === a.topicMapping?.primaryTopic);
-  if (a.topicMapping?.primaryTopic && a.topicMapping.primaryTopic !== "unmapped" && !topic)
+  const manual = a.quality?.manualReview?.status === "approved" ? a.quality.manualReview : null;
+  const topicKey = manual?.topicKey ?? a.topicMapping?.primaryTopic;
+  const topic = dataset.annotation.topicCatalog.find(t => t.topicKey === topicKey);
+  if (topicKey && topicKey !== "unmapped" && !topic)
     throw new Error("Themenverweis ohne zugehörigen Katalogeintrag.");
   const imageIds=new Set((dataset.annotation.sourceMedia?.assets || []).map(asset=>asset.assetId));
   for (const item of [...(a.evidence || []),...(a.questionImageLinks || [])]) {
@@ -68,7 +70,9 @@ export function normalizeCurrentQuestion(q, dataset, jsonUrl) {
   if (disputedKey) issues.push("Exportierter Lösungsschlüssel weicht von den Originaldaten ab.");
   if (!correct.length) issues.push("Kein verlässlich zuordenbarer Eingabeschlüssel.");
   if (a.diagnostics?.error) issues.push(a.diagnostics.error);
-  const summary = text(a.solution?.explanation);
+  const displayKey = Array.isArray(manual?.correctOptionIds)
+    ? ids.flatMap((id, index) => manual.correctOptionIds.includes(id) ? [index] : []) : correct;
+  const summary = text(manual?.summary ?? a.solution?.explanation);
   const checkedReferences = collectCheckedReferences(q, dataset, jsonUrl);
   const archiveExams = new Set((registry.occurrences || []).filter(o => o.examId != null).map(o => String(o.examId))).size;
   return {
@@ -82,19 +86,19 @@ export function normalizeCurrentQuestion(q, dataset, jsonUrl) {
     relationshipDetails:{objectiveGroups,taskGroups,relations:(registry.relations || []).filter(r => [r.left,r.right].includes(a.occurrenceId)),
       occurrences:(registry.occurrences || []).filter(o => [...objectiveGroups,...taskGroups].some(g=>g.members.includes(o.occurrenceId)))},
     examName:q.examName || null, examYear:q.examYear == null ? null : Number(q.examYear),
-    text:text(q.questionText), explanation:text(q.explanationText) || null,
-    answers:q.answers.map((answer,index) => ({id:answer.analysis.optionId,text:text(answer.text),isCorrect:correct.includes(index)})),
-    correctIndices:correct, originalCorrectIndices:correct, imageFiles:Array.isArray(q.imageFiles) ? q.imageFiles.slice() : [],
+    text:text(manual?.text ?? q.questionText), explanation:text(manual?.explanation ?? q.explanationText) || null,
+    answers:q.answers.map((answer,index) => ({id:answer.analysis.optionId,text:text(manual?.options?.[ids[index]]?.text ?? answer.text),isCorrect:displayKey.includes(index)})),
+    correctIndices:displayKey, originalCorrectIndices:correct, imageFiles:Array.isArray(q.imageFiles) ? q.imageFiles.slice() : [],
     reconstructedQuestion:null, aiChangedAnswers:false, aiDisagreesWithOriginalAnswer:aiDisagrees,
-    aiReasonDetailed:summary, aiOptionExplanations:optionExplanations,
+    aiReasonDetailed:summary, aiOptionExplanations:manual ? ids.map((id,answerIndex)=>({answerIndex,text:text(manual.options?.[id]?.explanation ?? optionExplanation(q.answers[answerIndex]))})).filter(row=>row.text) : optionExplanations,
     aiCorrectnessExplanation:null, aiCorrectnessExplanationIndices:[],aiWrongOptionExplanations:[],
     aiSuperTopic:topic?.superTopicName || null, aiSubtopic:topic?.subtopicName || null, aiTopicReason:text(a.topicMapping?.reason) || null,
     aiMaintenanceReasons:[...new Set(issues)],
-    aiMaintenanceSeverity:["technical_error","insufficient_input","conflict"].includes(a.status) ? 3 : issues.length ? 2 : 1,
+    aiMaintenanceSeverity:manual ? 1 : ["technical_error","insufficient_input","conflict"].includes(a.status) ? 3 : issues.length ? 2 : 1,
     aiOptionSources:checkedReferences.options, aiQuestionSources:checkedReferences.question,
     aiSources:checkedReferences.question.map(row => `${row.pdfName} · PDF-Seite ${row.pdfPage}`),
     aiSourceMedia:collectSourceMedia(q,jsonUrl,dataset),
-    questionAbstraction:a.learningObjective?.objective || a.topicMapping?.objective || a.interpretation?.objective || null,
+    questionAbstraction:(manual?.objective ?? a.learningObjective?.objective) || a.topicMapping?.objective || a.interpretation?.objective || null,
     clusterId:primary?.groupId || null, clusterLabel:primary?.label || null,
     clusterSize:primary?.occurrences || 0,clusterExamCount:primary?.knownExamCount || 0,
     clusterExamShare:archiveExams ? (primary?.knownExamCount || 0)/archiveExams : 0,clusterRelatedIds:[],
@@ -112,11 +116,13 @@ export function linkCurrentQuestions(questions) {
     adjacency.get(left).add(right);
     adjacency.get(right).add(left);
   };
+  const manualMembers = new Set(current.filter(q => q.analysis.quality?.manualGrouping).map(q => q.analysis.occurrenceId));
   for (const q of current) {
     for (const group of q.relationshipDetails.taskGroups) {
       for (const member of group.members) connect(q.analysis.occurrenceId, member);
     }
     for (const relation of q.relationshipDetails.relations) {
+      if (manualMembers.has(relation.left) || manualMembers.has(relation.right)) continue;
       const exact = relation.relation === 'exact_duplicate';
       const repeat = ['equivalent_task','near_repeat'].includes(relation.relation) ||
         relation.modelRelation === 'near_repeat';
@@ -143,7 +149,7 @@ export function linkCurrentQuestions(questions) {
     const rows = members.map(id => byId.get(byOccurrence.get(id)));
     const examCount = new Set(rows.map(q => q.examName).filter(Boolean)).size;
     for (const q of rows) {
-      q.clusterId = 'connected-' + members[0];
+      q.clusterId = q.relationshipDetails.taskGroups.find(group=>group.manual)?.groupId || ('connected-' + members[0]);
       q.clusterSize = members.length;
       q.clusterExamCount = examCount;
       q.clusterExamShare = allExams ? examCount / allExams : 0;

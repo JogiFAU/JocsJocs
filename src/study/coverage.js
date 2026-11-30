@@ -11,18 +11,41 @@ class Components {
   join(a,b) { this.parents.set(this.find(a),this.find(b)); }
 }
 
-export function makeStudyInput(questions) {
+function distinctAnswerCount(answers) {
+  const texts = new Set();
+  for (const answer of answers || []) {
+    const text = String(answer?.text ?? '').trim().toLowerCase().replace(/\s+/g,' ');
+    if (text && !/^(?:nan|n\/a|null|undefined|[-–—?.…_]+)$/u.test(text)) texts.add(text);
+  }
+  return texts.size;
+}
+
+export function makeStudyInput(questions, imageIndex) {
   if (!questions.length || questions.some(q => !q.analysis?.occurrenceId || !q.datasetAnnotation?.relationships)) return null;
   const registries=[...new Set(questions.map(q=>q.datasetAnnotation.relationships))];
+  const manual = new Set(questions.filter(q=>q.analysis.quality?.manualGrouping).map(q=>q.analysis.occurrenceId));
   const pairs=new Map();
   for (const registry of registries) for (const r of registry.relations || []) {
+    if (manual.has(r.left) || manual.has(r.right)) continue;
     const row={left:r.left,right:r.right,relation:r.relation,modelRelation:r.modelRelation,
       confidence:r.confidence,reviewStatus:r.reviewStatus};
     pairs.set([r.left,r.right].sort().join('\0'),row);
   }
+  for (const registry of registries) for (const group of registry.taskGroups || []) {
+    if (!group.manual) continue;
+    const [left,...others]=group.members;
+    for (const right of others) pairs.set([left,right].sort().join('\0'),
+      {left,right,relation:'equivalent_task',confidence:'high',reviewStatus:'reviewed'});
+  }
   return {questions:questions.map(q=>({id:q.id,occurrenceId:q.analysis.occurrenceId,examName:q.examName,
     examId:q.originalFields?.question?.examId || q.examName,examYear:q.examYear,
-    examDate:q.originalFields?.question?.examDate || null})),relations:[...pairs.values()]};
+    examDate:q.originalFields?.question?.examDate || null,
+    hasImage:(q.imageFiles || []).some(file=>{
+      const ref=String(file || '').trim();
+      return ref.startsWith('data:image/') || imageIndex?.has(ref);
+    }),
+    answerCount:distinctAnswerCount(q.answers),
+    manuallyApproved:q.analysis.quality?.manualReview?.status==='approved'})),relations:[...pairs.values()]};
 }
 
 export function examDate(q) {
@@ -65,30 +88,29 @@ export function prepareStudy(input,selectedQuestionIds=null) {
     if (!sourceTotals.has(exam)) sourceTotals.set(exam,new Set());
     sourceTotals.get(exam).add(duplicates.find(q.occurrenceId));
   }
-  const retained=[], seen=new Set();
+  const exams=new Map(), groups=new Map(), seen=new Set();
   for (const key of [...questions.keys()].sort()) {
-    if (selected && !selected.has(questions.get(key).id)) continue;
+    const q=questions.get(key);
+    if (selected && !selected.has(q.id)) continue;
+    const familyKey=components.find(key);
+    if (!groups.has(familyKey)) groups.set(familyKey,{id:key,members:[],counts:Object.create(null)});
+    const family=groups.get(familyKey);
+    family.members.push(q);
     const duplicate=duplicates.find(key);
     if (seen.has(duplicate)) continue;
-    seen.add(duplicate);retained.push(questions.get(key));
-  }
-  const exams=new Map(), groups=new Map();
-  for (const q of retained) {
-    const key=String(q.examId), date=examDate(q);
-    if (!exams.has(key)) exams.set(key,{id:key,name:q.examName || key,total:0,sourceTotal:sourceTotals.get(key).size,date});
-    const exam=exams.get(key);exam.total++;
+    seen.add(duplicate);
+    const examId=String(q.examId), date=examDate(q);
+    family.counts[examId]=(family.counts[examId] || 0)+1;
+    if (!exams.has(examId)) exams.set(examId,{id:examId,name:q.examName || examId,total:0,sourceTotal:sourceTotals.get(examId).size,date});
+    const exam=exams.get(examId);exam.total++;
     if (date && (!exam.date || date.stamp<exam.date.stamp)) exam.date=date;
-    const group=components.find(q.occurrenceId);
-    if (!groups.has(group)) groups.set(group,[]);
-    groups.get(group).push(q);
   }
-  const families=[...groups.values()].map(members=>({id:members.map(q=>q.occurrenceId).sort()[0],members,
-    counts:Object.fromEntries([...new Set(members.map(q=>String(q.examId)))].map(key=>[key,members.filter(q=>String(q.examId)===key).length]))}));
+  const families=[...groups.values()];
   families.sort((a,b)=>a.id.localeCompare(b.id));
   const selectedTotal=selected?input.questions.filter(q=>selected.has(q.id)).length:input.questions.length;
   const eligibleTotal=[...questions.values()].filter(q=>!selected || selected.has(q.id)).length;
-  return {families,exams:[...exams.values()],originalCount:selectedTotal,retainedCount:retained.length,
-    excludedCount:selectedTotal-eligibleTotal,duplicateCount:eligibleTotal-retained.length};
+  return {families,exams:[...exams.values()],originalCount:selectedTotal,retainedCount:seen.size,
+    excludedCount:selectedTotal-eligibleTotal,duplicateCount:eligibleTotal-seen.size};
 }
 
 export function makeProblem(prepared,params,mode) {
@@ -139,7 +161,10 @@ export function describeSolution(problem,raw) {
   }
   const referenceIds=selected.map(index=>{
     const candidates=problem.families[index].members.filter(q=>problem.exams.some(e=>e.id===String(q.examId)));
-    return [...candidates].sort((a,b)=>(examDate(b)?.stamp || 0)-(examDate(a)?.stamp || 0) || a.id.localeCompare(b.id))[0].id;
+    return candidates.sort((a,b)=>Number(!!b.hasImage)-Number(!!a.hasImage) ||
+      (b.answerCount || 0)-(a.answerCount || 0) ||
+      Number(!!b.manuallyApproved)-Number(!!a.manuallyApproved) ||
+      (examDate(b)?.stamp || 0)-(examDate(a)?.stamp || 0) || a.id.localeCompare(b.id))[0].id;
   });
   return {referenceIds,familyIds:selected.map(i=>problem.families[i].id),optimal,solverStatus:raw.Status,
     coverage:problem.exams.map((e,i)=>{

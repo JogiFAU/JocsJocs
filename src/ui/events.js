@@ -4,6 +4,7 @@ import { $, toast, confirmDialog } from "../utils.js";
 import { state, resetQuizSession, resetSearch } from "../state.js";
 import { loadJsonUrls } from "../data/loaders.js";
 import { loadZipUrl } from "../data/zipImages.js";
+import { makeStudyInput } from "../study/coverage.js";
 import { getSelectedDataset } from "../data/manifest.js";
 import { filterByExams, filterByTopics, filterByImageMode, applyRandomAndShuffle, searchQuestions } from "../quiz/filters.js";
 import { startQuizSession, startSearchView, finishQuizSession, abortQuizSession, hydrateQuizSessionFromStorage } from "../quiz/session.js";
@@ -270,6 +271,7 @@ async function loadDatasetFromManifest(autoToast = false) {
     const jsonUrls = Array.isArray(d.json) ? d.json : [d.json];
     await loadJsonUrls(jsonUrls);
     await loadZipUrl(d.zip || null);
+    state.studyInput = makeStudyInput(state.questionsAll, state.zipIndex);
 
     const storageId=subjectStorageId(d,state.loadedSubject);
     migrateSubjectSessions(storageId,d.id,state.questionsAll);

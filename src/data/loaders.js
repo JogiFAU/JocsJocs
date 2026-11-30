@@ -1,4 +1,3 @@
-import {makeStudyInput} from "../study/coverage.js";
 import {cancelStudyCalculation} from "../study/client.js";
 import { setExamDisplayNames } from "../utils.js";
 import { state } from "../state.js";
@@ -82,6 +81,6 @@ export async function loadJsonUrls(urls) {
   setExamDisplayNames(questions.map(q => q.examName));
   state.questionsAll = questions;
   state.loadedSubject=subjects.size===1?[...subjects][0]:null;
-  state.studyInput = makeStudyInput(questions);
+  state.studyInput = null;
   state.studyResult = null;
 }

@@ -42,6 +42,9 @@ function hasAmbiguousAnswerOptions(q) {
 }
 
 function evaluateQualityTraffic(q) {
+  if (q.analysis?.quality?.manualReview?.status === "approved") {
+    return {level:"green", label:"Gut", reasons:["Manuell geprüft und freigegeben."]};
+  }
   if (q.analysis) {
     const status=q.analysis.status;
     const reasons=[`Analysestatus: ${status}`,...(q.aiMaintenanceReasons || [])];
@@ -104,6 +107,7 @@ function maintenanceTrafficLightHtml(q) {
 
   return `
     <span class="pill qmetaTraffic" data-tip-toggle aria-label="Qualitätsampel: ${quality.label}" tabindex="0">
+      ${q.analysis?.quality?.manualReview?.status === "approved" ? "Manuell geprüft" : ""}
       <span class="qmetaTraffic__dot qmetaTraffic__dot--${quality.level}" aria-hidden="true"></span>
       <span class="qmetaTraffic__tip" role="tooltip">
         <strong>Qualitätseinstufung: ${quality.label}</strong>
@@ -191,6 +195,10 @@ export function qMetaHtml(q, ordinal, {
     `
     : "";
 
+  const review = q.analysis?.diagnostics?.combinedReview;
+  const secondReview = showAnalysisDetails && Array.isArray(review?.reviewTriggers)
+    ? '<span class="pill" title="' + escHtml(review.reviewTriggers.join(' · ')) + '">' +
+      (review.reviewTriggers.length ? 'Für Zweitprüfung markiert · ' + escHtml(review.reviewState || 'Status unbekannt') : 'Für Zweitprüfung nicht markiert') + '</span>' : '';
   const maintenance = showAnalysisDetails ? maintenanceTrafficLightHtml(q) : "";
   const clusterExamCount = Math.max(0, Number(q.clusterExamCount || 0));
   const clusterExamSharePct = Math.round(Math.max(0, Number(q.clusterExamShare || 0)) * 100);
@@ -228,7 +236,7 @@ export function qMetaHtml(q, ordinal, {
     ${aiReconstructionBadge}
     ${localOverrideBadge}
     ${aiChangedBadge}
-    <span class="qmetaRight">${maintenance}</span>
+    <span class="qmetaRight">${secondReview}${maintenance}</span>
   `;
 }
 

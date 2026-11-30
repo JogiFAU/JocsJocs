@@ -34,6 +34,20 @@ function fixture() {
       occurrences:[{occurrenceId:"o1",examId:"exam1"},{occurrenceId:"o2",examId:"exam2"}]}},questions:[q]};
 }
 
+test("manual approval supplies presentation, grading and the visible green review tag",()=>{
+  const data=fixture(), raw=data.questions[0];
+  raw.analysis.quality.manualReview={status:"approved",text:"Geprüfter Auftrag",summary:"Geprüfte Einordnung",
+    objective:"Geprüftes Lernziel",explanation:"Hinweis",correctOptionIds:["a"],
+    options:{a:{text:"Antwort A",explanation:"Manuelle Begründung"},b:{text:"Antwort B",explanation:"B"}}};
+  const q=normalizeCurrentQuestion(raw,data,"https://example.org/test.json");
+  assert.equal(q.text,"Geprüfter Auftrag");
+  assert.equal(q.answers[0].text,"Antwort A");
+  assert.equal(q.aiOptionExplanations[0].text,"Manuelle Begründung");
+  assert.deepEqual(q.correctIndices,[0]);
+  assert.deepEqual(q.originalCorrectIndices,[1]);
+  assert.match(qMetaHtml(q,{showAnalysisDetails:true}),/Manuell geprüft/);
+});
+
 test("knowledge-only exports retain mode and original key without source references",()=>{
   const data=fixture();data.annotation.analysisMode="model_knowledge_only";
   const question=data.questions[0];question.analysis.evidence=[];
