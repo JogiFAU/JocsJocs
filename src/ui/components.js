@@ -236,7 +236,7 @@ export function qMetaHtml(q, ordinal, {
     ${aiReconstructionBadge}
     ${localOverrideBadge}
     ${aiChangedBadge}
-    <span class="qmetaRight">${secondReview}${maintenance}</span>
+    <span class="qmetaRight">${maintenance}</span>
   `;
 }
 
